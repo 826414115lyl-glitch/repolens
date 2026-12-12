@@ -1,0 +1,185 @@
+import { useMemo, useState } from 'react'
+import {
+  Activity, AlertTriangle, ArrowRight, BookOpen, Box, Check, ChevronRight, CircleDot,
+  Code2, Download, ExternalLink, FileCode2, FileText, Folder, GitBranch, GitFork, History,
+  Menu, Moon, Search, ShieldCheck, Sparkles, Star, X, Zap,
+} from 'lucide-react'
+import { analyzeRepository, parseGitHubUrl } from './lib/analyzer'
+import { demoResult } from './data/demo'
+import type { AnalysisResult } from './types'
+
+const number = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })
+const date = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' })
+
+function ScoreRing({ score, small = false }: { score: number; small?: boolean }) {
+  const radius = small ? 29 : 48
+  const size = small ? 72 : 116
+  const circumference = 2 * Math.PI * radius
+  const offset = circumference * (1 - score / 100)
+  return (
+    <div className={`score-ring ${small ? 'small' : ''}`} style={{ width: size, height: size }}>
+      <svg viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle className="ring-track" cx={size / 2} cy={size / 2} r={radius} />
+        <circle className="ring-value" cx={size / 2} cy={size / 2} r={radius}
+          strokeDasharray={circumference} strokeDashoffset={offset} />
+      </svg>
+      <div className="score-number"><strong>{score}</strong>{!small && <span>/ 100</span>}</div>
+    </div>
+  )
+}
+
+function Landing({ onAnalyze, loading, error }: {
+  onAnalyze: (value: string, demo?: boolean) => void; loading: boolean; error: string
+}) {
+  const [value, setValue] = useState('')
+  return (
+    <main>
+      <section className="hero container">
+        <div className="eyebrow"><Sparkles size={14} /> 为开发者打造的仓库洞察工具</div>
+        <h1>在一分钟内，<br /><span>读懂一个 GitHub 仓库。</span></h1>
+        <p className="hero-copy">输入公开仓库地址，立即获得技术栈、工程质量、项目结构与改进建议。无需登录，完全免费。</p>
+        <form className="search-box" onSubmit={(e) => { e.preventDefault(); onAnalyze(value) }}>
+          <GitBranch size={22} />
+          <input aria-label="GitHub 仓库地址" value={value} onChange={e => setValue(e.target.value)}
+            placeholder="github.com/facebook/react 或 owner/repo" />
+          <button className="primary" disabled={loading} type="submit">
+            {loading ? <span className="spinner" /> : <>开始分析 <ArrowRight size={17} /></>}
+          </button>
+        </form>
+        {error && <div className="error-message"><AlertTriangle size={16} />{error}</div>}
+        <button className="demo-link" onClick={() => onAnalyze('', true)} disabled={loading}>
+          没有合适的仓库？<span>查看演示报告 <ChevronRight size={14} /></span>
+        </button>
+        <div className="trust-row">
+          <span><Check size={14} /> 无需登录</span><span><Check size={14} /> 不存储代码</span><span><Check size={14} /> 开源透明</span>
+        </div>
+      </section>
+
+      <section id="features" className="feature-section container">
+        <div className="section-heading">
+          <div><span className="section-kicker">不只是数据</span><h2>从代码到洞察，一步到位</h2></div>
+          <p>把分散的仓库信号转化为清晰、可行动的工程结论。</p>
+        </div>
+        <div className="feature-grid">
+          <article><div className="icon-wrap purple"><Code2 /></div><h3>技术栈识别</h3><p>分析语言分布和项目配置，快速还原技术选型。</p><span>语言占比 · 框架 · 工具链</span></article>
+          <article><div className="icon-wrap blue"><Activity /></div><h3>质量评分</h3><p>从文档、工程、维护与社区四个维度综合评估。</p><span>客观规则 · 即时结果</span></article>
+          <article><div className="icon-wrap green"><ShieldCheck /></div><h3>行动建议</h3><p>发现最值得修复的短板，给出具体的优化优先级。</p><span>工程实践 · 社区健康</span></article>
+        </div>
+      </section>
+      <section id="how" className="workflow container">
+        <span className="section-kicker">工作方式</span><h2>三步获得仓库全景</h2>
+        <div className="steps">
+          <div><b>01</b><Search /><h3>输入地址</h3><p>粘贴任意公开 GitHub 仓库</p></div>
+          <ArrowRight className="step-arrow" />
+          <div><b>02</b><Zap /><h3>即时分析</h3><p>读取公开元数据与目录结构</p></div>
+          <ArrowRight className="step-arrow" />
+          <div><b>03</b><FileText /><h3>获得报告</h3><p>浏览评分、洞察与优化建议</p></div>
+        </div>
+      </section>
+    </main>
+  )
+}
+
+function Dashboard({ result, onReset }: { result: AnalysisResult; onReset: () => void }) {
+  const [tab, setTab] = useState<'overview' | 'structure'>('overview')
+  const [copied, setCopied] = useState(false)
+  const topTree = useMemo(() => result.tree.slice(0, 12), [result.tree])
+
+  const exportReport = () => {
+    const lines = [
+      `# RepoLens 分析报告：${result.repo.fullName}`, '', result.repo.description, '',
+      `- 综合评分：${result.overallScore}/100`, `- Stars：${result.repo.stars}`, `- 主要语言：${result.repo.language}`,
+      `- 许可证：${result.repo.license}`, `- 分析时间：${new Date(result.analyzedAt).toLocaleString('zh-CN')}`, '',
+      '## 维度评分', ...result.categories.map(c => `- ${c.name}：${c.score}/100 — ${c.detail}`), '',
+      '## 核心洞察', ...result.insights.map(i => `- **${i.title}**：${i.detail}`), '',
+      '> Generated by RepoLens',
+    ]
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown' })
+    const link = document.createElement('a'); link.href = URL.createObjectURL(blob)
+    link.download = `${result.repo.name}-repolens-report.md`; link.click(); URL.revokeObjectURL(link.href)
+  }
+
+  return (
+    <main className="dashboard container">
+      <div className="breadcrumb"><button onClick={onReset}>RepoLens</button><ChevronRight size={14} /><span>分析报告</span></div>
+      {result.isDemo && <div className="demo-banner"><Sparkles size={15} /><span>你正在查看演示报告</span><button onClick={onReset}>分析我的仓库</button></div>}
+      <section className="repo-header panel">
+        <div className="repo-main">
+          <img src={result.repo.avatarUrl} alt="仓库所有者头像" />
+          <div><div className="repo-title-row"><h1>{result.repo.fullName}</h1><span className="public-pill">Public</span></div>
+            <p>{result.repo.description}</p>
+            <div className="repo-meta"><span><Star size={15} />{number.format(result.repo.stars)}</span><span><GitFork size={15} />{number.format(result.repo.forks)}</span><span><CircleDot size={15} />{number.format(result.repo.issues)} issues</span><span><History size={15} />更新于 {date.format(new Date(result.repo.updatedAt))}</span></div>
+          </div>
+        </div>
+        <div className="repo-actions">
+          <button className="secondary" onClick={exportReport}><Download size={16} />导出报告</button>
+          <a className="primary" href={result.repo.url} target="_blank" rel="noreferrer">查看仓库<ExternalLink size={15} /></a>
+        </div>
+      </section>
+
+      <div className="tabs"><button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}>概览</button><button className={tab === 'structure' ? 'active' : ''} onClick={() => setTab('structure')}>项目结构 <span>{result.tree.length}</span></button></div>
+
+      {tab === 'overview' ? <>
+        <section className="overview-grid">
+          <article className="panel overall-card">
+            <div><span className="card-label">仓库综合评分</span><h2>{result.overallScore >= 85 ? '表现优秀' : result.overallScore >= 70 ? '基础良好' : '仍有空间'}</h2><p>基于公开信号的多维度工程评估</p></div>
+            <ScoreRing score={result.overallScore} />
+          </article>
+          <article className="panel language-card">
+            <span className="card-label">语言分布</span>
+            <div className="language-bar">{result.languages.map(l => <i key={l.name} style={{ width: `${l.percent}%`, background: l.color }} />)}</div>
+            <div className="language-list">{result.languages.slice(0, 4).map(l => <span key={l.name}><i style={{ background: l.color }} />{l.name}<b>{l.percent}%</b></span>)}</div>
+          </article>
+          <article className="panel quick-card"><span className="card-label">仓库信息</span><dl><div><dt>默认分支</dt><dd>{result.repo.defaultBranch}</dd></div><div><dt>许可证</dt><dd>{result.repo.license}</dd></div><div><dt>创建时间</dt><dd>{date.format(new Date(result.repo.createdAt))}</dd></div><div><dt>文件索引</dt><dd>{result.tree.length} 项</dd></div></dl></article>
+        </section>
+
+        <section className="panel scores-panel"><div className="panel-heading"><div><span className="card-label">质量雷达</span><h2>四个维度，全面评估</h2></div><span className="method-badge">规则驱动分析</span></div>
+          <div className="category-grid">{result.categories.map(c => <div className="category" key={c.name}><ScoreRing score={c.score} small /><div><h3>{c.name}</h3><p>{c.detail}</p><div className="mini-progress"><i style={{ width: `${c.score}%` }} /></div></div></div>)}</div>
+        </section>
+
+        <section className="content-grid">
+          <article className="panel insights-panel"><div className="panel-heading"><div><span className="card-label">核心洞察</span><h2>值得关注的发现</h2></div><Sparkles size={20} /></div>
+            <div className="insight-list">{result.insights.map((item, i) => <div className={`insight ${item.tone}`} key={item.title}><span>{item.tone === 'positive' ? <Check /> : item.tone === 'warning' ? <AlertTriangle /> : <BookOpen />}</span><div><h3>{item.title}</h3><p>{item.detail}</p></div><b>0{i + 1}</b></div>)}</div>
+          </article>
+          <article className="panel structure-preview"><div className="panel-heading"><div><span className="card-label">结构预览</span><h2>项目文件</h2></div><button onClick={() => setTab('structure')}>查看全部</button></div>
+            <div className="file-list">{topTree.slice(0, 8).map(item => <div key={item.path}>{item.type === 'tree' ? <Folder /> : <FileCode2 />}<span>{item.path}</span>{item.size && <small>{(item.size / 1024).toFixed(1)} KB</small>}</div>)}</div>
+          </article>
+        </section>
+      </> : <section className="panel tree-panel">
+        <div className="panel-heading"><div><span className="card-label">项目结构</span><h2>{result.repo.fullName}</h2></div><button className="secondary" onClick={() => { navigator.clipboard.writeText(result.tree.map(i => i.path).join('\n')); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>{copied ? <Check size={15} /> : <Code2 size={15} />}{copied ? '已复制' : '复制目录'}</button></div>
+        <div className="tree-table">{result.tree.slice(0, 100).map(item => <div key={item.path}>{item.type === 'tree' ? <Folder /> : <FileCode2 />}<span>{item.path}</span><small>{item.type === 'tree' ? '目录' : item.size ? `${(item.size / 1024).toFixed(1)} KB` : '文件'}</small></div>)}</div>
+        {result.tree.length > 100 && <p className="tree-note">为保持页面流畅，仅展示前 100 项，共索引 {result.tree.length} 项。</p>}
+      </section>}
+    </main>
+  )
+}
+
+function App() {
+  const [result, setResult] = useState<AnalysisResult | null>(() => new URLSearchParams(window.location.search).get('demo') === '1' ? demoResult : null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  const analyze = async (value: string, demo = false) => {
+    setError('')
+    if (demo) { setResult(demoResult); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
+    const parsed = parseGitHubUrl(value)
+    if (!parsed) { setError('请输入有效的 GitHub 仓库地址，例如 facebook/react。'); return }
+    setLoading(true)
+    try { setResult(await analyzeRepository(parsed.owner, parsed.repo)); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+    catch (err) { setError(err instanceof Error ? err.message : '分析失败，请稍后重试。') }
+    finally { setLoading(false) }
+  }
+
+  return <div className="app-shell">
+    <header><nav className="container">
+      <button className="brand" onClick={() => setResult(null)} aria-label="返回首页"><span><Box size={20} /></span>RepoLens<em>Beta</em></button>
+      <div className={`nav-links ${menuOpen ? 'open' : ''}`}><a href="#features" onClick={() => setMenuOpen(false)}>功能</a><a href="#how" onClick={() => setMenuOpen(false)}>工作方式</a><a href="https://github.com" target="_blank" rel="noreferrer"><GitBranch size={17} />GitHub</a></div>
+      <div className="nav-actions"><button className="theme-button" aria-label="深色主题"><Moon size={17} /></button>{result && <button className="analyze-new" onClick={() => setResult(null)}>分析新仓库</button>}<button className="menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label="菜单">{menuOpen ? <X /> : <Menu />}</button></div>
+    </nav></header>
+    {result ? <Dashboard result={result} onReset={() => setResult(null)} /> : <Landing onAnalyze={analyze} loading={loading} error={error} />}
+    <footer><div className="container"><div className="brand"><span><Box size={17} /></span>RepoLens</div><p>让优秀的开源项目更容易被理解。</p><span>Built with React · GitHub API</span></div></footer>
+  </div>
+}
+
+export default App
