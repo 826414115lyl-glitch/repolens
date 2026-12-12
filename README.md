@@ -2,6 +2,8 @@
 
 > Understand any public GitHub repository in under a minute.
 
+**[Try the live demo →](https://826414115lyl-glitch.github.io/repolens/)**
+
 RepoLens turns public repository metadata into an approachable engineering report: language distribution, repository structure, quality scores, and concrete improvement suggestions. It works without login or API keys and includes an offline demo report.
 
 ## Why this project
